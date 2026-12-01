@@ -159,7 +159,7 @@ PostgreSQL and Redis are never exposed outside the Docker network.
 ### One-command install
 
 ```bash
-git clone <your-repository-url> emprit && cd emprit
+git clone https://github.com/Kuray12/EMPRIT.git && cd emprit
 
 # Linux / macOS
 sudo ./scripts/install.sh
