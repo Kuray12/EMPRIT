@@ -1,0 +1,232 @@
+name: emprit
+
+# Secrets are read from .env (generate with scripts/generate-env.sh or scripts/generate-env.ps1).
+# ${VAR:?} makes Compose refuse to start when a required secret is missing.
+
+x-backend-env: &backend-env
+  EMPRIT_ENV: ${EMPRIT_ENV:-production}
+  EMPRIT_DEV_SKIP_MFA: ${EMPRIT_DEV_SKIP_MFA:-false}
+  # DEVELOPMENT/TEST ONLY: allow the scanner to reach private addresses (refused in production).
+  EMPRIT_SCAN_ALLOW_PRIVATE: ${EMPRIT_SCAN_ALLOW_PRIVATE:-false}
+  EMPRIT_DATABASE_URL: postgresql+psycopg://emprit_app:${EMPRIT_DB_APP_PASSWORD:?run scripts/generate-env}@postgres:5432/emprit
+  EMPRIT_REDIS_URL: redis://:${EMPRIT_REDIS_PASSWORD:?run scripts/generate-env}@redis:6379/0
+  EMPRIT_SECRET_KEY: ${EMPRIT_SECRET_KEY:?run scripts/generate-env}
+  EMPRIT_DATA_KEY: ${EMPRIT_DATA_KEY:?run scripts/generate-env}
+  EMPRIT_PUBLIC_URL: ${EMPRIT_PUBLIC_URL:-https://localhost:8443}
+  EMPRIT_COOKIE_SECURE: "true"
+  EMPRIT_TRUSTED_PROXY_HOPS: ${EMPRIT_TRUSTED_PROXY_HOPS:-1}
+  EMPRIT_SESSION_IDLE_MINUTES: ${EMPRIT_SESSION_IDLE_MINUTES:-30}
+  EMPRIT_SESSION_ABSOLUTE_HOURS: ${EMPRIT_SESSION_ABSOLUTE_HOURS:-12}
+  EMPRIT_ACTIVATION_TTL_HOURS: ${EMPRIT_ACTIVATION_TTL_HOURS:-72}
+  EMPRIT_PASSWORD_RESET_TTL_MINUTES: ${EMPRIT_PASSWORD_RESET_TTL_MINUTES:-30}
+  EMPRIT_SMTP_HOST: ${EMPRIT_SMTP_HOST:-}
+  EMPRIT_SMTP_PORT: ${EMPRIT_SMTP_PORT:-587}
+  EMPRIT_SMTP_USERNAME: ${EMPRIT_SMTP_USERNAME:-}
+  EMPRIT_SMTP_PASSWORD: ${EMPRIT_SMTP_PASSWORD:-}
+  EMPRIT_SMTP_FROM: ${EMPRIT_SMTP_FROM:-}
+  EMPRIT_EXPOSE_API_DOCS: ${EMPRIT_EXPOSE_API_DOCS:-false}
+  EMPRIT_NVD_API_KEY: ${EMPRIT_NVD_API_KEY:-}
+  EMPRIT_GITHUB_TOKEN: ${EMPRIT_GITHUB_TOKEN:-}
+  EMPRIT_RELEASE_MANIFEST_URL: ${EMPRIT_RELEASE_MANIFEST_URL:-}
+  EMPRIT_API_KEY_RATE_PER_MINUTE: ${EMPRIT_API_KEY_RATE_PER_MINUTE:-600}
+
+x-logging: &logging
+  # Bounded local logs; ship to a central store with a logging driver if required.
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+  restart: unless-stopped
+  logging: *logging
+  pids_limit: 512
+
+services:
+  postgres:
+    image: postgres:16.16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: emprit_admin
+      POSTGRES_PASSWORD: ${EMPRIT_DB_ADMIN_PASSWORD:?run scripts/generate-env}
+      POSTGRES_DB: postgres
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+      EMPRIT_DB_OWNER_PASSWORD: ${EMPRIT_DB_OWNER_PASSWORD:?run scripts/generate-env}
+      EMPRIT_DB_APP_PASSWORD: ${EMPRIT_DB_APP_PASSWORD:?run scripts/generate-env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
+    logging: *logging
+    mem_limit: ${EMPRIT_POSTGRES_MEM:-2g}
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U emprit_admin -d emprit"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+
+  redis:
+    image: redis:7.4.12-alpine
+    restart: unless-stopped
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes --save 60 1000"]
+    environment:
+      REDIS_PASSWORD: ${EMPRIT_REDIS_PASSWORD:?run scripts/generate-env}
+      REDISCLI_AUTH: ${EMPRIT_REDIS_PASSWORD:?run scripts/generate-env}
+    volumes:
+      - redisdata:/data
+    logging: *logging
+    mem_limit: ${EMPRIT_REDIS_MEM:-512m}
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+
+  migrate:
+    build: ./backend
+    image: emprit/backend:1.0.0
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      <<: *backend-env
+      EMPRIT_MIGRATION_DATABASE_URL: postgresql+psycopg://emprit_owner:${EMPRIT_DB_OWNER_PASSWORD:?}@postgres:5432/emprit
+    depends_on:
+      postgres: { condition: service_healthy }
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    restart: "no"
+
+  api:
+    image: emprit/backend:1.0.0
+    <<: *hardening
+    read_only: true
+    tmpfs: ["/tmp"]
+    mem_limit: ${EMPRIT_API_MEM:-1g}
+    environment:
+      <<: *backend-env
+      EMPRIT_API_WORKERS: ${EMPRIT_API_WORKERS:-2}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  worker:
+    image: emprit/backend:1.0.0
+    <<: *hardening
+    command: ["arq", "app.worker.WorkerSettings"]
+    environment: *backend-env
+    read_only: true
+    tmpfs: ["/tmp"]
+    mem_limit: ${EMPRIT_WORKER_MEM:-2g}
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.healthcheck", "worker"]
+      interval: 60s
+      timeout: 10s
+      start_period: 120s
+      retries: 3
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  scanner:
+    build:
+      context: ./backend
+      target: scanner
+    image: emprit/scanner:1.0.0
+    <<: *hardening
+    environment: *backend-env
+    read_only: true
+    tmpfs: ["/tmp"]
+    mem_limit: ${EMPRIT_SCANNER_MEM:-2g}
+    volumes:
+      - engines:/opt/emprit/engines
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.healthcheck", "scanner"]
+      interval: 60s
+      timeout: 10s
+      start_period: 120s
+      retries: 3
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  # Targeted Resolve & Revalidate runs in its own process so revalidation is not queued behind
+  # long scans. Same image and network policy as the scanner.
+  validator:
+    image: emprit/scanner:1.0.0
+    command: ["python", "-m", "app.revalidation.runner"]
+    <<: *hardening
+    environment: *backend-env
+    read_only: true
+    tmpfs: ["/tmp"]
+    mem_limit: ${EMPRIT_VALIDATOR_MEM:-1g}
+    volumes:
+      - engines:/opt/emprit/engines:ro
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.healthcheck", "validator"]
+      interval: 60s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  web:
+    build: ./frontend
+    image: emprit/web:1.0.0
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    mem_limit: ${EMPRIT_WEB_MEM:-256m}
+    pids_limit: 256
+    # nginx master needs to bind 80/443 and drop to its worker user; nothing else.
+    cap_drop: ["ALL"]
+    cap_add: ["CHOWN", "SETUID", "SETGID", "NET_BIND_SERVICE", "DAC_OVERRIDE"]
+    environment:
+      EMPRIT_HTTPS_PORT: ${EMPRIT_HTTPS_PORT:-8443}
+      EMPRIT_TLS_CN: ${EMPRIT_TLS_CN:-localhost}
+    ports:
+      - "${EMPRIT_HTTPS_PORT:-8443}:443"
+      - "${EMPRIT_HTTP_PORT:-8080}:80"
+    volumes:
+      - certs:/etc/nginx/certs
+    depends_on:
+      api: { condition: service_healthy }
+
+  # Test runner: docker compose --profile test run --rm api-test
+  api-test:
+    profiles: ["test"]
+    image: emprit/backend:1.0.0
+    command: ["pytest", "-q", "-p", "no:cacheprovider", "tests"]
+    environment:
+      <<: *backend-env
+      EMPRIT_DATABASE_URL: postgresql+psycopg://emprit_app:${EMPRIT_DB_APP_PASSWORD:?}@postgres:5432/emprit_test
+      EMPRIT_MIGRATION_DATABASE_URL: postgresql+psycopg://emprit_owner:${EMPRIT_DB_OWNER_PASSWORD:?}@postgres:5432/emprit_test
+      EMPRIT_TEST_ADMIN_DATABASE_URL: postgresql+psycopg://emprit_admin:${EMPRIT_DB_ADMIN_PASSWORD:?}@postgres:5432/emprit_test
+      EMPRIT_REDIS_URL: redis://:${EMPRIT_REDIS_PASSWORD:?}@redis:6379/15
+      EMPRIT_SMTP_HOST: ""
+      EMPRIT_TRUSTED_PROXY_HOPS: "0"
+      EMPRIT_ENV: test
+      EMPRIT_DEV_SKIP_MFA: "false"
+      EMPRIT_SCAN_ALLOW_PRIVATE: "true"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      scan-target: { condition: service_started }
+    restart: "no"
+
+  # Deliberately misconfigured web target for scanner integration tests (test profile only).
+  scan-target:
+    profiles: ["test"]
+    build: ./deploy/test-target
+    image: emprit/test-target:0.2.0
+    networks:
+      default:
+        aliases: ["target.emprit.test"]
+
+volumes:
+  pgdata:
+  redisdata:
+  certs:
+  engines:

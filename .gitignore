@@ -1,0 +1,34 @@
+# --- secrets and operator data: never commit -------------------------------------------------
+.env
+.env.*
+!.env.example
+backups/
+*.dump
+*.keys
+certs/
+*.pem
+*.key
+*.crt
+
+# --- Python ------------------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# --- Node / frontend ---------------------------------------------------------------------------
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# --- editors and OS ----------------------------------------------------------------------------
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db

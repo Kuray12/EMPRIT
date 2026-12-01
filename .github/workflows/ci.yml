@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests (PostgreSQL RLS, Redis)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate throw-away secrets
+        run: ./scripts/generate-env.sh
+      - name: Build images
+        run: docker compose build migrate
+      - name: Start database and cache
+        run: docker compose up -d postgres redis
+      - name: Run test suite
+        run: docker compose --profile test run --rm api-test
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --tail=200 postgres redis
+
+  frontend:
+    name: Frontend typecheck and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm audit --audit-level=moderate
+
+  static-analysis:
+    name: Static analysis and dependency advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bandit (medium and high)
+        run: pip install bandit==1.8.0 && bandit -q -r backend/app -ll
+      - name: pip-audit
+        run: pip install pip-audit==2.7.3 && pip-audit -r backend/requirements.txt --progress-spinner off
+      - name: Shell scripts syntax
+        run: for f in scripts/*.sh; do sh -n "$f"; done

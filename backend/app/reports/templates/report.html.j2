@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ d.category_name }} — {{ d.organization.name }}</title>
+<meta name="author" content="{{ product }}">
+<meta name="description" content="{{ ref }} · {{ d.period.start|d }} – {{ d.period.end|d }}">
+<meta name="keywords" content="{{ ref }}, {{ data_digest }}">
+<style>
+  @page {
+    size: A4; margin: 24mm 18mm 22mm 18mm;
+    @top-left { content: "{{ d.organization.name|css_string }}"; font: 500 7.5pt Inter; color: #6b7785; }
+    @top-right { content: "{{ d.category_name|css_string }}"; font: 500 7.5pt Inter; color: #6b7785; }
+    @bottom-left { content: "{{ ref|css_string }} · Confidential{% if d.branding.footer %} · {{ d.branding.footer|css_string }}{% endif %}"; font: 7pt Inter; color: #8a96a3; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 7pt Inter; color: #8a96a3; }
+  }
+  @page cover { margin: 0; @top-left { content: none } @top-right { content: none } @bottom-left { content: none } @bottom-right { content: none } }
+  html { font-family: Inter, "DejaVu Sans", sans-serif; font-size: 9.2pt; color: #1b2430; line-height: 1.5; }
+  h1, h2, h3 { font-weight: 650; color: #0d1620; line-height: 1.25; }
+  h1 { font-size: 17pt; margin: 0 0 4mm; padding-bottom: 2.5mm; border-bottom: 1.4pt solid {{ d.branding.accent }}; letter-spacing: -0.01em; }
+  h2 { font-size: 11.5pt; margin: 6mm 0 2.5mm; }
+  h3 { font-size: 9.8pt; margin: 4mm 0 1.5mm; }
+  p { margin: 0 0 2.5mm; }
+  a { color: {{ d.branding.accent }}; text-decoration: none; }
+  .muted { color: #6b7785; }
+  .small { font-size: 7.8pt; }
+  .mono { font-family: "DejaVu Sans Mono", monospace; font-size: 7.6pt; }
+  section.sec { break-before: page; }
+  section.sec.flow { break-before: auto; margin-top: 8mm; }
+  table { width: 100%; border-collapse: collapse; margin: 1mm 0 4mm; font-size: 8.2pt; }
+  th { text-align: left; font-weight: 600; font-size: 7pt; letter-spacing: 0.06em; text-transform: uppercase; color: #5d6976;
+       border-bottom: 1pt solid #c9d1d9; padding: 1.6mm 2mm 1.6mm 0; }
+  td { border-bottom: 0.5pt solid #e3e7eb; padding: 1.6mm 2mm 1.6mm 0; vertical-align: top; }
+  tr { break-inside: avoid; }
+  td.num, th.num { text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; }
+  th + th, td + td { padding-left: 2.5mm; }
+  td.num + td, th.num + th { padding-left: 4mm; }
+  .sev { font-weight: 600; text-transform: capitalize; }
+  .kpis { display: flex; margin: 3mm 0 5mm; border: 0.6pt solid #d8dee4; }
+  .kpi { flex: 1; padding: 3mm 4mm; border-left: 0.6pt solid #d8dee4; }
+  .kpi:first-child { border-left: 0; }
+  .kpi b { display: block; font-size: 16pt; font-weight: 650; color: #0d1620; font-variant-numeric: tabular-nums; }
+  .kpi span { font-size: 7.4pt; color: #5d6976; }
+  .kpi i { font-style: normal; font-size: 7.4pt; color: #6b7785; display: block; }
+  .two { display: flex; } .two > div { flex: 1; } .two > div + div { margin-left: 8mm; }
+  .callout { border-left: 2.4pt solid {{ d.branding.accent }}; background: #f4f7f9; padding: 3mm 4mm; margin: 3mm 0 4mm; }
+  .note { font-size: 7.8pt; color: #5d6976; border-top: 0.5pt solid #e3e7eb; padding-top: 2mm; margin-top: 3mm; }
+  pre { font-family: "DejaVu Sans Mono", monospace; font-size: 6.8pt; background: #f4f7f9; border: 0.5pt solid #e3e7eb; padding: 2.5mm;
+        white-space: pre-wrap; word-break: break-all; margin: 1mm 0 3mm; }
+  .chart .c-label { font: 7.6pt Inter; fill: #1b2430; } .chart .c-value { font: 600 7.6pt Inter; fill: #1b2430; }
+  .chart .c-axis { font: 6.6pt "DejaVu Sans Mono"; fill: #8a96a3; }
+  .finding { border-top: 0.8pt solid #c9d1d9; padding-top: 3mm; margin-top: 6mm; }
+  .finding h3 { break-after: avoid; }
+  .finding pre { break-inside: avoid; }
+  .finding .meta { font-size: 7.6pt; color: #5d6976; margin: 1mm 0 2mm; }
+  .finding .meta span { margin-right: 5mm; white-space: nowrap; }
+  .finding .meta b { color: #1b2430; font-weight: 600; }
+  ul, ol { margin: 0 0 3mm; padding-left: 5mm; } li { margin-bottom: 1mm; }
+  .grade { display: inline-block; font-size: 30pt; font-weight: 700; margin-left: 4mm; vertical-align: baseline; }
+  .score { font-size: 44pt; font-weight: 650; letter-spacing: -0.03em; color: #0d1620; }
+  .toc { list-style: none; padding: 0; margin: 4mm 0; }
+  .toc li { padding: 1.4mm 0; margin: 0; }
+  .toc li a { color: #1b2430; display: block; }
+  .toc li a::after { content: leader(dotted) " " target-counter(attr(href), page); color: #5d6976; font-variant-numeric: tabular-nums; }
+  /* cover */
+  .cover { page: cover; height: 297mm; background: #0b1118; color: #e9eef3; position: relative; }
+  .cover .band { position: absolute; left: 0; top: 0; bottom: 0; width: 6mm; background: {{ d.branding.accent }}; }
+  .cover .inner { padding: 30mm 22mm 0 28mm; }
+  .cover img.logo { height: 34mm; }
+  .cover img.orglogo { max-height: 16mm; max-width: 60mm; background: #fff; padding: 2mm; border-radius: 1mm; }
+  .cover .kind { margin-top: 46mm; font-size: 9pt; letter-spacing: 0.22em; text-transform: uppercase; color: {{ d.branding.accent }}; font-weight: 600; }
+  .cover h1.title { font-size: 30pt; color: #fff; border: 0; margin: 3mm 0 6mm; padding: 0; letter-spacing: -0.02em; }
+  .cover .org { font-size: 15pt; color: #fff; font-weight: 600; }
+  .cover dl { margin-top: 18mm; display: grid; grid-template-columns: 38mm 1fr; row-gap: 2.2mm; font-size: 9pt; }
+  .cover dt { color: #8fa0b1; } .cover dd { margin: 0; color: #e9eef3; }
+  .cover .foot { position: absolute; left: 28mm; right: 22mm; bottom: 16mm; font-size: 7.6pt; color: #8fa0b1; border-top: 0.5pt solid #26323e; padding-top: 3mm; }
+  .tag { font-size: 7pt; padding: 0.4mm 1.6mm; border: 0.5pt solid #c9d1d9; border-radius: 1mm; color: #5d6976; white-space: nowrap; }
+</style>
+</head>
+<body>
+
+{# ============================================================== cover #}
+<div class="cover">
+  <div class="band"></div>
+  <div class="inner">
+    <img class="logo" src="{{ emprit_logo }}" alt="{{ product }}">
+    {% if org_logo %}<div style="margin-top: 10mm"><img class="orglogo" src="{{ org_logo }}" alt="{{ d.organization.name }}"></div>{% endif %}
+    <div class="kind">Security assessment report</div>
+    <h1 class="title">{{ d.category_name }}</h1>
+    <div class="org">{{ d.organization.name }}</div>
+    <dl>
+      <dt>Reporting period</dt><dd>{{ d.period.start|d }} – {{ d.period.end|d }} ({{ d.period.days }} days){% if d.period.compare %}, compared with the previous {{ d.period.days }} days{% endif %}</dd>
+      <dt>Report ID</dt><dd>{{ ref }}</dd>
+      <dt>Generated</dt><dd>{{ generated_at|dt }}</dd>
+      {% if d.organization.industry %}<dt>Industry</dt><dd>{{ d.organization.industry }}{% if d.organization.country %} · {{ d.organization.country }}{% endif %}</dd>{% endif %}
+      <dt>Classification</dt><dd>Confidential — for the named organization only</dd>
+    </dl>
+  </div>
+  <div class="foot">Produced by {{ product }} {{ version }} from the organization's own assessment data. Findings are shown in their state at generation time.
+    Integrity: verify this document in {{ product }} → Reports → Verify.</div>
+</div>
+
+{# ============================================================== contents #}
+<section class="sec" id="contents">
+  <h1>Contents</h1>
+  <ul class="toc">
+    {% for s in d.sections %}<li><a href="#s-{{ s }}">{{ d.section_names[s] }}</a></li>{% endfor %}
+    <li><a href="#s-integrity">Report integrity</a></li>
+  </ul>
+  <div class="callout small">Scope: {{ d.category_name }} for {{ d.organization.legal_name }}. All figures come from {{ product }}'s
+    assessment data for this organization. A finding is counted as fixed only when a re-check produced fresh passing evidence.</div>
+</section>
+
+{% for s in d.sections %}
+{# ============================================================== executive summary #}
+{% if s == "executive_summary" %}
+<section class="sec" id="s-executive_summary">
+  <h1>Executive summary</h1>
+  <div class="kpis">
+    {% if d.rating %}<div class="kpi"><b>{{ d.rating.score if d.rating.score is not none else "N/A" }}{% if d.rating.grade %} · {{ d.rating.grade }}{% endif %}</b><span>Security rating</span>
+      {% if d.rating.movement is not none %}<i>{{ "%+d"|format(d.rating.movement) }} in period</i>{% endif %}</div>{% endif %}
+    <div class="kpi"><b>{{ d.open.total }}</b><span>Unresolved findings</span><i>{{ d.open.by_severity.critical + d.open.by_severity.high }} critical / high</i></div>
+    <div class="kpi"><b>{{ d.metrics.new }}</b><span>New in period</span>{% if d.previous_metrics %}<i>previous {{ d.previous_metrics.new }}</i>{% endif %}</div>
+    <div class="kpi"><b>{{ d.metrics.resolved }}</b><span>Verified fixed</span>{% if d.previous_metrics %}<i>previous {{ d.previous_metrics.resolved }}</i>{% endif %}</div>
+    <div class="kpi"><b>{{ d.metrics.reopened }}</b><span>Regressions</span>{% if d.previous_metrics %}<i>previous {{ d.previous_metrics.reopened }}</i>{% endif %}</div>
+  </div>
+  <h2>Key points</h2>
+  <ul>{% for line in d.executive %}<li>{{ line }}</li>{% endfor %}</ul>
+  {% if d.critical_findings %}
+  <h2>Most important open issues</h2>
+  <table><tr><th>ID</th><th>Finding</th><th>Severity</th><th>Location</th></tr>
+  {% for f in d.critical_findings[:8] %}<tr><td class="mono">{{ f.ref }}</td><td>{{ f.title }}</td><td class="sev" style="color: {{ f.severity|sevcolor }}">{{ f.severity }}</td><td class="mono">{{ f.location[:60] }}</td></tr>{% endfor %}
+  </table>
+  {% endif %}
+</section>
+
+{# ============================================================== rating #}
+{% elif s == "rating" %}
+<section class="sec" id="s-rating">
+  <h1>Security rating</h1>
+  {% if d.rating %}
+  <div class="two">
+    <div>
+      <div><span class="score">{{ d.rating.score if d.rating.score is not none else "N/A" }}</span>{% if d.rating.grade %}<span class="grade" style="color: {{ {'A':'#2f9e6a','B':'#2f9e6a','C':'#c79a1e','D':'#e07a2f','F':'#c9353b'}[d.rating.grade] }}">{{ d.rating.grade }}</span>{% endif %}</div>
+      <p>{{ d.rating.grade_label or "Not published" }} · coverage {{ d.rating.coverage_pct }}% · confidence {{ d.rating.confidence }}<br>
+        <span class="muted small">Calculated {{ d.rating.calculated_at|dt }}{% if d.rating.start_score is not none %} · {{ d.rating.start_score }} at the start of the period{% endif %}</span></p>
+      {% if d.rating.cap %}<p class="small">Capped at {{ d.rating.cap }} because only {{ d.rating.coverage_pct }}% of the rating weight is assessed.</p>{% endif %}
+    </div>
+    <div><h3>Rating during the period</h3>{{ charts.trend }}</div>
+  </div>
+  <h2>Module scores</h2>
+  {{ charts.modules }}
+  <table><tr><th>Module</th><th class="num">Weight</th><th class="num">Score</th><th>Coverage</th><th>Assessment data</th></tr>
+  {% for m in d.rating.modules %}<tr><td>{{ m.name }}</td><td class="num">{{ m.weight|round|int }}%</td><td class="num">{{ "%.1f"|format(m.score) if m.score is not none else "N/A" }}</td><td>{{ m.coverage_status }}</td><td class="small">{{ m.note }}</td></tr>{% endfor %}
+  </table>
+  {% if d.rating.reasons %}<h2>What changed the rating</h2>
+  <table><tr><th class="num">Effect</th><th>Reason</th></tr>
+  {% for r in d.rating.reasons|reverse %}<tr><td class="num mono">{{ "%+.1f"|format(r.impact) }}</td><td>{{ r.text }}</td></tr>{% endfor %}</table>{% endif %}
+  {% else %}<p>No rating has been calculated for this organization yet.</p>{% endif %}
+</section>
+
+{# ============================================================== posture #}
+{% elif s == "posture" %}
+<section class="sec flow" id="s-posture">
+  <h1>Security posture overview</h1>
+  {% if d.rating and d.rating.by_severity %}
+  <h2>Points lost by severity</h2>
+  <table><tr><th>Severity</th><th class="num">Points lost</th></tr>{% for k, v in d.rating.by_severity.items()|sort(attribute='1', reverse=true) %}
+  <tr><td class="sev" style="color: {{ k|sevcolor }}">{{ k }}</td><td class="num">{{ "%.1f"|format(v) }}</td></tr>{% endfor %}</table>{% endif %}
+  {% if d.rating %}<h2>Modules needing attention</h2>
+  <ul>{% for m in d.rating.modules %}{% if m.score is none %}<li><b>{{ m.name }}</b> — not assessed: {{ m.note }}</li>{% elif m.score < 70 %}<li><b>{{ m.name }}</b> — score {{ "%.0f"|format(m.score) }}.</li>{% endif %}{% endfor %}</ul>{% endif %}
+</section>
+
+{# ============================================================== assets #}
+{% elif s == "assets" and d.assets %}
+<section class="sec" id="s-assets">
+  <h1>Asset inventory</h1>
+  <div class="kpis">
+    <div class="kpi"><b>{{ d.assets.total }}</b><span>Active assets</span></div>
+    <div class="kpi"><b>{{ d.assets.new_in_period }}</b><span>Discovered in period</span></div>
+    <div class="kpi"><b>{{ d.assets.removed_in_period }}</b><span>No longer observed</span></div>
+    <div class="kpi"><b>{{ d.assets.services|length }}</b><span>Exposed services</span></div>
+  </div>
+  <table><tr><th>Asset type</th><th class="num">Count</th></tr>{% for k, n in d.assets.by_kind.items() %}<tr><td>{{ k }}</td><td class="num">{{ n }}</td></tr>{% endfor %}</table>
+  <h2>Highest-risk assets</h2>
+  <table><tr><th>Asset</th><th>Type</th><th>Business criticality</th><th class="num">Risk</th></tr>
+  {% for a in d.assets.top_risk %}<tr><td class="mono">{{ a.value }}</td><td>{{ a.kind }}</td><td>{{ a.criticality }}</td><td class="num">{{ a.risk }}</td></tr>{% endfor %}</table>
+  {% if d.assets.services %}<h2>Exposed services</h2><p class="mono">{{ d.assets.services|join(" · ") }}</p>{% endif %}
+</section>
+
+{# ============================================================== distribution #}
+{% elif s == "finding_distribution" %}
+<section class="sec" id="s-finding_distribution">
+  <h1>Finding distribution</h1>
+  <div class="two"><div><h3>Unresolved by severity</h3>{{ charts.severity }}</div><div><h3>Unresolved by category</h3>{{ charts.category }}</div></div>
+  <h2>Activity in the period{% if d.previous_metrics %} vs. previous period{% endif %}</h2>
+  <table><tr><th>Metric</th><th class="num">This period</th>{% if d.previous_metrics %}<th class="num">Previous</th>{% endif %}</tr>
+    {% for k, label in [("new", "Findings detected"), ("new_critical_high", "Critical / high detected"), ("resolved", "Verified fixed"), ("reopened", "Regressions")] %}
+    <tr><td>{{ label }}</td><td class="num">{{ d.metrics[k] }}</td>{% if d.previous_metrics %}<td class="num">{{ d.previous_metrics[k] }}</td>{% endif %}</tr>{% endfor %}
+  </table>
+  <p class="note">{{ d.open.accepted }} finding(s) are risk-accepted and still count towards the rating at reduced weight.</p>
+</section>
+
+{# ============================================================== critical findings #}
+{% elif s == "critical_findings" %}
+<section class="sec" id="s-critical_findings">
+  <h1>Critical findings</h1>
+  {% if d.critical_findings %}
+  <table><tr><th>ID</th><th>Finding</th><th>Severity</th><th>Location</th><th>Status</th><th class="num">Due</th></tr>
+  {% for f in d.critical_findings %}<tr><td class="mono">{{ f.ref }}</td><td>{{ f.title }}{% if f.vuln_status %}<br><span class="small muted">{{ f.vuln_status|replace("_", " ") }}</span>{% endif %}</td>
+    <td class="sev" style="color: {{ f.severity|sevcolor }}">{{ f.severity }}</td><td class="mono">{{ f.location[:55] }}</td><td>{{ f.status|replace("_", " ") }}</td><td class="num small">{{ f.due_at|d }}</td></tr>{% endfor %}
+  </table>{% else %}<p>No unresolved critical or high findings in scope.</p>{% endif %}
+</section>
+
+{# ============================================================== vulnerabilities #}
+{% elif s == "vulnerabilities" and d.vulnerabilities %}
+<section class="sec" id="s-vulnerabilities">
+  <h1>Vulnerability intelligence</h1>
+  <div class="kpis">
+    <div class="kpi"><b>{{ d.vulnerabilities.by_status.get("confirmed_vulnerable", 0) }}</b><span>Confirmed vulnerable</span></div>
+    <div class="kpi"><b>{{ d.vulnerabilities.by_status.get("potentially_affected", 0) }}</b><span>Potentially affected</span></div>
+    <div class="kpi"><b>{{ d.vulnerabilities.by_status.get("needs_verification", 0) }}</b><span>Needs verification</span></div>
+    <div class="kpi"><b>{{ d.vulnerabilities.kev }}</b><span>Known exploited (CISA KEV)</span></div>
+  </div>
+  <p class="small">"Potentially affected" means the identified version lies in a published affected range; it is not proof of exploitability.
+    "Confirmed" requires a non-destructive active check.</p>
+  {% if d.vulnerabilities.software %}<h2>Software identified</h2>
+  <table><tr><th>Product</th><th>Version</th><th class="num">Instances</th></tr>{% for p, v, n in d.vulnerabilities.software %}<tr><td>{{ p }}</td><td class="mono">{{ v or "not exposed" }}</td><td class="num">{{ n }}</td></tr>{% endfor %}</table>{% endif %}
+  <h2>Prioritised vulnerabilities</h2>
+  <table><tr><th>CVE</th><th>Status</th><th class="num">CVSS</th><th class="num">EPSS</th><th>KEV</th><th class="num">Priority</th><th>Location</th></tr>
+  {% for r in d.vulnerabilities.rows[:40] %}<tr><td class="mono">{{ r.cve }}</td><td class="small">{{ (r.status or "")|replace("_", " ") }}</td><td class="num">{{ r.cvss if r.cvss is not none else "—" }}</td>
+    <td class="num">{{ "%.0f%%"|format(r.epss * 100) if r.epss is not none else "—" }}</td><td>{{ "yes" if r.kev else "" }}</td><td class="num">{{ r.priority or "" }}</td><td class="mono">{{ r.location[:40] }}</td></tr>{% endfor %}</table>
+</section>
+
+{# ============================================================== APIs / DNS-TLS #}
+{% elif s == "apis" %}
+<section class="sec flow" id="s-apis">
+  <h1>API security</h1>
+  <p>{{ d.api_assets|length }} API(s) discovered{% if d.api_assets %}: <span class="mono">{{ d.api_assets|join(", ") }}</span>{% endif %}.</p>
+  {% if d.apis %}<table><tr><th>ID</th><th>Finding</th><th>Severity</th><th>Location</th></tr>{% for f in d.apis %}<tr><td class="mono">{{ f.ref }}</td><td>{{ f.title }}</td><td class="sev" style="color: {{ f.severity|sevcolor }}">{{ f.severity }}</td><td class="mono">{{ f.location[:60] }}</td></tr>{% endfor %}</table>
+  {% else %}<p>No unresolved API findings.</p>{% endif %}
+</section>
+{% elif s == "dns_tls" %}
+<section class="sec flow" id="s-dns_tls">
+  <h1>DNS, TLS and email security</h1>
+  {% if d.dns_tls %}<table><tr><th>ID</th><th>Finding</th><th>Severity</th><th>Location</th></tr>{% for f in d.dns_tls %}<tr><td class="mono">{{ f.ref }}</td><td>{{ f.title }}</td><td class="sev" style="color: {{ f.severity|sevcolor }}">{{ f.severity }}</td><td class="mono">{{ f.location[:60] }}</td></tr>{% endfor %}</table>
+  {% else %}<p>No unresolved DNS, TLS or email findings.</p>{% endif %}
+</section>
+
+{# ============================================================== ransomware #}
+{% elif s == "ransomware" and d.ransomware %}
+<section class="sec" id="s-ransomware">
+  <h1>Ransomware intelligence</h1>
+  <div class="callout small">{{ d.ransomware.disclaimer }}</div>
+  <div class="kpis">
+    <div class="kpi"><b>{{ d.ransomware.claims_total }}</b><span>Leak-site claims worldwide</span></div>
+    <div class="kpi"><b>{{ d.ransomware.sector.claims if d.ransomware.sector.claims is not none else "—" }}</b><span>In sector{% if d.ransomware.sector.name %} · {{ d.ransomware.sector.name }}{% endif %}</span></div>
+    <div class="kpi"><b>{{ d.ransomware.country.claims if d.ransomware.country.claims is not none else "—" }}</b><span>In countries {{ d.ransomware.country.codes|join(", ") }}</span></div>
+  </div>
+  {% if d.ransomware.exposure and d.ransomware.exposure.claims %}<h2>Claims naming the organization</h2>
+  <table><tr><th>Group</th><th>Claimed</th><th>Matched by</th><th>Status</th></tr>{% for c in d.ransomware.exposure.claims %}<tr><td>{{ c.group }}</td><td>{{ c.claimed_at|d }}</td><td>{{ c.match_basis|replace("_", " ") }}</td><td>{{ c.status|replace("_", " ") }}</td></tr>{% endfor %}</table>
+  <p class="small">A claim is the criminal group's statement and must be verified by incident response.</p>{% endif %}
+  <div class="two"><div><h3>Most active against the sector</h3>{{ charts.rw_sector }}</div><div><h3>Claims per month{% if d.ransomware.sector.name %} (sector){% endif %}</h3>{{ charts.rw_trend }}</div></div>
+  {% if d.ransomware.exposure %}<h2>Exposure commonly used for initial access</h2>
+  <table><tr><th>Type</th><th>Item</th><th>Location</th></tr>
+  {% for r in d.ransomware.exposure.remote_access %}<tr><td>Remote access / portal</td><td>{{ r.title }}</td><td class="mono">{{ r.location[:50] }}</td></tr>{% endfor %}
+  {% for r in d.ransomware.exposure.ransomware_cves %}<tr><td>CVE used by ransomware</td><td class="mono">{{ r.cve_id }}</td><td class="mono">{{ r.location.split("#")[0][:50] }}</td></tr>{% endfor %}
+  {% if not d.ransomware.exposure.remote_access and not d.ransomware.exposure.ransomware_cves %}<tr><td colspan="3">None found among unresolved findings.</td></tr>{% endif %}</table>{% endif %}
+</section>
+
+{# ============================================================== brand #}
+{% elif s == "brand" and d.brand %}
+<section class="sec flow" id="s-brand">
+  <h1>Brand monitoring</h1>
+  <div class="kpis">
+    {% for r in ["high", "medium", "low", "info"] %}<div class="kpi"><b>{{ d.brand.by_risk.get(r, 0) }}</b><span>{{ r|capitalize }} risk</span></div>{% endfor %}
+    <div class="kpi"><b>{{ d.brand.taken_down }}</b><span>Taken down</span></div>
+  </div>
+  {% if d.brand.rows %}<table><tr><th>Domain</th><th>Risk</th><th>Technique</th><th class="num">Similarity</th><th>Status</th><th>Why</th></tr>
+  {% for b in d.brand.rows %}<tr><td class="mono">{{ b.domain }}</td><td>{{ b.risk }}</td><td>{{ b.technique }}</td><td class="num">{{ b.similarity }}%</td><td>{{ b.status|replace("_", " ") }}</td><td class="small">{{ b.factors|join("; ") }}</td></tr>{% endfor %}</table>
+  {% else %}<p>No look-alike domains observed in the period.</p>{% endif %}
+</section>
+
+{# ============================================================== phishing #}
+{% elif s == "phishing" and d.phishing %}
+<section class="sec flow" id="s-phishing">
+  <h1>Phishing analysis</h1>
+  <p>{{ d.phishing.total }} item(s) analysed in the period{% for k, v in d.phishing.by_verdict.items() %}{{ "; " if not loop.first else ": " }}{{ v }} {{ k|replace("_", " ") }}{% endfor %}.</p>
+  {% if d.phishing.rows %}<table><tr><th>ID</th><th>Type</th><th>Subject</th><th>Verdict</th><th>Main evidence</th></tr>
+  {% for a in d.phishing.rows %}<tr><td class="mono">{{ a.ref }}</td><td>{{ a.type }}</td><td class="mono">{{ a.subject }}</td><td>{{ a.verdict|replace("_", " ") }} ({{ a.confidence }})</td><td class="small">{{ a.indicators|join("; ") }}</td></tr>{% endfor %}</table>{% endif %}
+</section>
+
+{# ============================================================== news #}
+{% elif s == "threat_news" and d.threat_news is defined %}
+<section class="sec flow" id="s-threat_news">
+  <h1>Relevant threat intelligence</h1>
+  {% if d.threat_news %}<table><tr><th>Date</th><th>Story</th><th>Why it matters</th></tr>
+  {% for n in d.threat_news %}<tr><td class="small">{{ n.published|d }}</td><td><a href="{{ n.url }}">{{ n.title }}</a><br><span class="small muted">{{ n.source }}</span></td><td class="small">{{ n.why|join("; ") or "High-impact story" }}</td></tr>{% endfor %}</table>
+  {% else %}<p>No story in the period matched the organization's CVEs, software or sector.</p>{% endif %}
+</section>
+
+{# ============================================================== details #}
+{% elif s == "finding_details" and d.finding_details is defined %}
+<section class="sec" id="s-finding_details">
+  <h1>Detailed findings</h1>
+  {% for f in d.finding_details %}
+  <div class="finding">
+    <h3>{{ f.ref }} — {{ f.title }}</h3>
+    <div class="meta"><span>Severity <b style="color: {{ f.severity|sevcolor }}">{{ f.severity }}</b></span><span>Confidence <b>{{ f.confidence }}</b></span>
+      <span>Status <b>{{ f.status|replace("_", " ") }}</b></span><span>First detected <b>{{ f.first_seen|d }}</b></span><span>Due <b>{{ f.due_at|d }}</b></span></div>
+    <p class="mono">{{ f.location }}</p>
+    {% if f.guidance.description %}<p>{{ f.guidance.description }}</p>{% endif %}
+    {% if f.guidance.why %}<p><b>Why it matters.</b> {{ f.guidance.why }}</p>{% endif %}
+    {% if f.guidance.impact %}<p><b>Impact.</b> {{ f.guidance.impact }}</p>{% endif %}
+    {% if f.guidance.remediation %}<p><b>Remediation.</b> {{ f.guidance.remediation }}</p>{% endif %}
+    {% if f.guidance.quick_fix %}<p class="small"><b>Quick fix:</b> {{ f.guidance.quick_fix }} <b>Permanent fix:</b> {{ f.guidance.permanent_fix }}</p>{% endif %}
+    {% if f.guidance.verification %}<p class="small"><b>Verification:</b> {{ f.guidance.verification|join(" ") }}</p>{% endif %}
+    {% if f.evidence %}<p class="small muted">Technical evidence captured {{ f.evidence.captured_at|dt }} · sha256 {{ f.evidence.sha256[:20] }}…</p><pre>{{ f.evidence.data|pretty(1400) }}</pre>{% endif %}
+    {% if f.validations %}<p class="small"><b>Validation:</b>{% for v in f.validations %} {{ v.ref }} {{ v.status }} ({{ v.at|d }}){{ ";" if not loop.last }}{% endfor %}</p>{% endif %}
+  </div>
+  {% else %}<p>No unresolved findings in scope.</p>{% endfor %}
+</section>
+
+{# ============================================================== remediation #}
+{% elif s == "remediation_progress" and d.remediation %}
+<section class="sec flow" id="s-remediation_progress">
+  <h1>Remediation progress</h1>
+  <div class="kpis">
+    <div class="kpi"><b>{{ d.remediation.resolved }}</b><span>Verified fixed in period</span></div>
+    <div class="kpi"><b>{{ ((100 * d.remediation.within_sla / d.remediation.resolved)|round|int ~ "%") if d.remediation.resolved else "—" }}</b><span>Fixed within SLA</span></div>
+    <div class="kpi"><b>{{ d.remediation.mttr_days if d.remediation.mttr_days is not none else "—" }}</b><span>Mean days to remediate</span></div>
+    <div class="kpi"><b>{{ d.remediation.overdue }}</b><span>Overdue</span></div>
+    <div class="kpi"><b>{{ d.remediation.unassigned }}</b><span>Without owner</span></div>
+  </div>
+  <p class="small">{{ d.remediation.unable_to_verify }} finding(s) could not be verified automatically (for example a hidden software version) and need manual confirmation.</p>
+</section>
+
+{# ============================================================== validation history #}
+{% elif s == "validation_history" and d.validation_history is defined %}
+<section class="sec flow" id="s-validation_history">
+  <h1>Validation history</h1>
+  {% if d.validation_history %}<table><tr><th>Validation</th><th>Finding</th><th>Trigger</th><th>Validator</th><th>Outcome</th><th>Date</th></tr>
+  {% for v in d.validation_history %}<tr><td class="mono">{{ v.ref }}</td><td>{{ v.finding }} {{ v.title[:60] }}</td><td>{{ v.trigger }}</td><td class="mono">{{ v.validator }}</td><td>{{ {"fixed": "verified fixed", "present": "still present", "inconclusive": "unable to verify"}.get(v.status, v.status) }}</td><td class="small">{{ v.at|d }}</td></tr>{% endfor %}</table>
+  {% else %}<p>No Resolve &amp; Revalidate actions in the period.</p>{% endif %}
+</section>
+
+{# ============================================================== improvement plan #}
+{% elif s == "improvement_plan" and d.improvement_plan %}
+<section class="sec" id="s-improvement_plan">
+  <h1>Security improvement plan</h1>
+  <p>{{ d.improvement_plan.completed_in_period }} recommendation(s) completed and validated in the period; {{ d.improvement_plan["items"]|length }} open.
+    Rating impacts are simulations (the rating recalculated as if the action were completed and validated) and are not guaranteed.</p>
+  {% for h, label in [("0-7", "0–7 days · critical actions"), ("8-30", "8–30 days · high-priority remediation"), ("31-60", "31–60 days · hardening"), ("61-90", "61–90 days · hygiene")] %}
+  {% set items = d.improvement_plan["items"]|selectattr("horizon", "equalto", h)|list %}
+  {% if items %}<h2>{{ label }}</h2>
+  <table><tr><th>ID</th><th>Action</th><th>Team</th><th>Effort</th><th class="num">Due</th><th class="num">Est. impact</th></tr>
+  {% for i in items %}<tr><td class="mono">{{ i.ref }}</td><td>{{ i.title }}{% if i.steps %}<br><span class="small muted">{{ i.steps[0] }}</span>{% endif %}</td><td class="small">{{ i.team }}</td><td class="small">{{ i.effort }}</td><td class="num small">{{ i.due|d }}</td><td class="num">{{ ("+%.1f"|format(i.impact)) if i.impact else "—" }}</td></tr>{% endfor %}</table>{% endif %}
+  {% endfor %}
+</section>
+
+{# ============================================================== appendix #}
+{% elif s == "evidence_appendix" and d.finding_details is defined %}
+<section class="sec" id="s-evidence_appendix">
+  <h1>Appendix: evidence</h1>
+  <p class="small">Evidence records as captured by {{ product }}. Secret values (environment files, tokens, extracted data) are never stored, only their presence.</p>
+  {% for f in d.finding_details if f.evidence %}<h3>{{ f.ref }} — {{ f.title }}</h3><p class="small muted">Captured {{ f.evidence.captured_at|dt }} · sha256 {{ f.evidence.sha256 }}</p><pre>{{ f.evidence.data|pretty(3500) }}</pre>{% endfor %}
+</section>
+
+{# ============================================================== methodology #}
+{% elif s == "methodology" %}
+<section class="sec" id="s-methodology">
+  <h1>References and methodology</h1>
+  <h2>Assessment</h2>
+  <p>{{ product }} assesses only targets whose ownership was verified (DNS record, HTTP file or administrator attestation). Default scanning is
+    non-destructive: passive discovery, DNS queries, TCP connect checks, single protocol-valid UDP requests, ordinary HTTP requests and TLS
+    handshakes. Active vulnerability verification runs only when the organization enables it and uses curated non-destructive templates.</p>
+  <h2>Findings and validation</h2>
+  <p>Findings are de-duplicated per rule and location. A finding is marked fixed only when the same check runs to completion and the issue is
+    absent (fresh passing evidence). Timeouts, unreachable endpoints and hidden versions are "unable to verify", never "fixed".</p>
+  <h2>Security rating</h2>
+  <p>Each open risk removes points from its module by severity, confidence and evidence strength (CISA KEV raises, unverified versions lower,
+    accepted risk still counts at 75%). Modules without current assessment data are not scored, and the overall score is capped while
+    coverage is incomplete. Only verified fixes raise the rating.</p>
+  <h2>Intelligence sources</h2>
+  <p class="small">NVD CVE API 2.0 (NIST), CISA Known Exploited Vulnerabilities, FIRST EPSS, MITRE ATT&amp;CK, ransomware.live (leak-site claims;
+    a claim is not proof of compromise), OpenPhish community feed, Certificate Transparency (crt.sh), RDAP, and public security news sources with attribution.</p>
+</section>
+{% endif %}
+{% endfor %}
+
+{# ============================================================== integrity #}
+<section class="sec flow" id="s-integrity">
+  <h1>Report integrity</h1>
+  <table>
+    <tr><td>Report ID</td><td class="mono">{{ ref }} ({{ report_id }})</td></tr>
+    <tr><td>Organization</td><td>{{ d.organization.legal_name }}</td></tr>
+    <tr><td>Generated</td><td>{{ generated_at|dt }}</td></tr>
+    <tr><td>Period</td><td>{{ d.period.start|dt }} – {{ d.period.end|dt }}</td></tr>
+    <tr><td>Data digest (SHA-256)</td><td class="mono">{{ data_digest }}</td></tr>
+  </table>
+  <p class="small">The SHA-256 of this PDF file and an HMAC signature are stored with the report in {{ product }}. Upload the file in
+    Reports → Verify to confirm it has not been modified since generation.</p>
+</section>
+</body>
+</html>
